@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>💋</title>
+<style>
+  body { font-family: Arial, sans-serif; text-align: center; background-color: white; }
+  .container { max-width: 600px; margin: 20px auto; padding: 15px; border-radius: 10px; }
+  h1 { color: #0056b3; }
+  .stats { margin-top: 20px; }
+  .calendar-container { margin-top: 20px; }
+  .year-navigation { margin-bottom: 15px; }
+  .year-nav-button { cursor: pointer; margin: 0 10px; padding: 5px 10px; background-color: #0056b3; color: white; border: none; border-radius: 5px; }
+  .year-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .year-month { padding: 5px; border: 1px solid #ddd; border-radius: 5px; display: flex; flex-direction: column; }
+  .month-label { font-weight: bold; text-align: center; }
+  .weekdays, .month-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  .calendar-day { padding: 3px; border: 1px solid #ddd; border-radius: 5px; text-align: center; }
+  .calendar-day.shaded { background-color: #90ee90; color: black; }
+  .calendar-day.empty { background-color: transparent; border: none; }
+  .weekdays div { font-weight: bold; text-align: center; }
+  #dayPopup { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background-color: white; border: 1px solid #ccc; border-radius: 10px; padding: 20px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2); display: none; z-index: 1000; }
+  #dayPopup button { margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1></h1>
+  <div class="timer">
+    <p><strong>Started:</strong> <span id="start-time"></span></p>
+    <p><strong>Current Time:</strong> <span id="current-time"></span></p>
+    <p><strong>Time Since Last:</strong> <span id="count-up-timer">0 years, 0 months, 0 days, 0 hours, 0 minutes, 0 seconds</span></p>
+  </div>
+  <div class="stats">
+    <p><strong>Total Hours:</strong> <span id="hours-since">0</span></p>
+    <p><strong>Total Minutes:</strong> <span id="minutes-since">0</span></p>
+    <p><strong>Total Days:</strong> <span id="days-since">0</span></p>
+    <p><strong>Total Weeks:</strong> <span id="weeks-since">0</span></p>
+    <p><strong>Total Months:</strong> <span id="months-since">0</span></p>
+    <p><strong>Total Years:</strong> <span id="years-since">0</span></p>
+    <p><strong>Total Seconds:</strong> <span id="seconds-since">0</span></p>
+    <p><strong>Current Streak Day:</strong> <span id="streak-day">1</span></p>
+    <p><strong>Current Week and Day:</strong> <span id="week-day-label">Week 1, Day 1</span></p>
+    <p><strong>Current Month:</strong> <span id="relative-month">1</span></p>
+    <p><strong>Days Until Next Month:</strong> <span id="days-to-next-month"></span></p>
+    <p><strong>Seconds Until Next Day:</strong> <span id="seconds-to-next-day"></span></p>
+    <p><strong>Day of the Year:</strong> <span id="day-of-year"></span></p>
+    <button onclick="copyStats()" class="year-nav-button">Copy Stats</button>
+    <button onclick="copyStatsFormatted()" class="year-nav-button">Copy Stats 2</button>
+    <button onclick="copyAllNotes()">Copy All Notes</button>
+  </div>
+  <div class="year-navigation">
+    <button class="year-nav-button" onclick="changeYear(-1)">&#8592; Previous Year</button>
+    <span id="currentYearLabel"></span>
+    <button class="year-nav-button" onclick="changeYear(1)">Next Year &#8594;</button>
+  </div>
+  <div class="calendar-container">
+    <div class="year-grid" id="yearGrid"></div>
+  </div>
+</div>
+
+<!-- Day Popup -->
+<div id="dayPopup">
+  <div id="popupContent"></div>
+  <textarea id="dayNote10" rows="40" cols="50" placeholder=""></textarea>
+  <br>
+  <div style="margin-top: 10px;">
+    <button onclick="navigatePopupDate(-1)">← Previous</button>
+    <button onclick="navigatePopupDate(1)">Next →</button>
+  </div>
+  <br>
+  <button onclick="saveNote()">Save Note</button>
+  <button onclick="closePopup()">Close</button>
+</div>
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script>
+  // ONLY CHANGE THIS CONFIG
+  const firebaseConfig = {
+    apiKey: "AIzaSyC9HrN53dPe3TqXnxrfuYQEOcgruJwKDo8",
+    authDomain: "calendarviewrhona.firebaseapp.com",
+    projectId: "calendarviewrhona",
+    storageBucket: "calendarviewrhona.firebasestorage.app",
+    messagingSenderId: "911163152960",
+    appId: "1:911163152960:web:1709668c1fdd5429069da5",
+    measurementId: "G-M1SHGTHLEK"
+  };
+  
+  // Initialize Firebase
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+  const COLLECTION_NAME = "nnn_notes";
+
+  // Save a note to Firestore
+  async function saveNoteToFirebase(dateKey, note, popupLabel = "") {
+    if (!note) {
+      await db.collection(COLLECTION_NAME).doc(dateKey).delete().catch(() => {});
+    } else {
+      await db.collection(COLLECTION_NAME).doc(dateKey).set({
+        note,
+        popupLabel
+      });
+    }
+  }
+
+  // Get a note from Firestore
+  async function getNoteFromFirebase(dateKey) {
+    const doc = await db.collection(COLLECTION_NAME).doc(dateKey).get();
+    return doc.exists ? doc.data() : null;
+  }
+
+  // Automatically update calendar when Firestore changes
+  db.collection(COLLECTION_NAME).onSnapshot(() => {
+    renderYearView();
+  });
+</script>
+<script>
+  // Constants and state
+  const STORAGE_PREFIX = "nnn"; // Used for Firebase keys
+  const startDate = new Date("February 19, 2025 00:00:00").getTime(); // Keep your custom start date
+  const stopDate = new Date("").getTime();
+  let currentYear = new Date().getFullYear();
+  let selectedDate = null;
+  let selectedDateKey = '';
+
+  // Set the formatted start time
+  const startDateObj = new Date(startDate);
+  const startDateFormatted = `${startDateObj.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}, ${startDateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  document.getElementById('start-time').textContent = startDateFormatted;
+
+  // Format date to key
+  function formatDateKey(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return STORAGE_PREFIX + `${y}-${m}-${d}`;
+  }
+
+  // Update tracker every second
+  function updateTracker() {
+    const now = new Date();
+    const nowTime = now.getTime();
+    const effectiveNow = nowTime > stopDate ? stopDate : nowTime;
+
+    const start = new Date(startDate);
+    const diff = effectiveNow - start;
+    const totalSeconds = Math.floor(diff / 1000);
+    const totalMinutes = Math.floor(diff / (1000 * 60));
+    const totalHours = Math.floor(diff / (1000 * 60 * 60));
+    const totalDays = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const totalWeeks = Math.floor(totalDays / 7);
+    const totalMonths = Math.floor(totalDays / 30);
+    const totalYears = Math.floor(totalDays / 365);
+
+    const currentRelativeMonth = totalMonths + 1;
+    document.getElementById('relative-month').textContent = currentRelativeMonth.toLocaleString();
+
+    const seconds = totalSeconds % 60;
+    const minutes = Math.floor((totalSeconds / 60)) % 60;
+    const hours = Math.floor((totalSeconds / 3600)) % 24;
+    const days = totalDays % 30;
+    const months = totalMonths % 12;
+
+    document.getElementById('current-time').textContent = `${now.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}, ${now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}`;
+
+    document.getElementById('count-up-timer').textContent =
+      `${totalYears.toLocaleString()} years, ${months.toLocaleString()} months, ${days.toLocaleString()} days, ${hours.toLocaleString()} hours, ${minutes.toLocaleString()} minutes, ${seconds.toLocaleString()} seconds`;
+
+    document.getElementById('years-since').textContent = totalYears.toLocaleString();
+    document.getElementById('months-since').textContent = totalMonths.toLocaleString();
+    document.getElementById('weeks-since').textContent = totalWeeks.toLocaleString();
+    document.getElementById('days-since').textContent = totalDays.toLocaleString();
+    document.getElementById('hours-since').textContent = totalHours.toLocaleString();
+    document.getElementById('minutes-since').textContent = totalMinutes.toLocaleString();
+    document.getElementById('seconds-since').textContent = totalSeconds.toLocaleString();
+
+    const streakDays = Math.floor((effectiveNow - start.setHours(0,0,0,0)) / (1000 * 60 * 60 * 24)) + 1;
+    document.getElementById('streak-day').textContent = streakDays.toLocaleString();
+    document.getElementById('week-day-label').textContent =
+      `Week ${(Math.floor((streakDays - 1) / 7) + 1).toLocaleString()}, Day ${((streakDays - 1) % 7 + 1).toLocaleString()}`;
+
+    const tomorrow = new Date();
+    tomorrow.setHours(24, 0, 0, 0);
+    const secondsToNextDay = Math.floor((tomorrow - now) / 1000);
+    document.getElementById('seconds-to-next-day').textContent = secondsToNextDay.toLocaleString();
+
+    const startOfYear = new Date(now.getFullYear(), 0, 0);
+    const dayOfYear = Math.floor((now - startOfYear) / (1000 * 60 * 60 * 24));
+    const isLeap = (now.getFullYear() % 4 === 0 && (now.getFullYear() % 100 !== 0 || now.getFullYear() % 400 === 0));
+    const totalDaysInYear = isLeap ? 366 : 365;
+    document.getElementById('day-of-year').textContent = `${dayOfYear.toLocaleString()}/${totalDaysInYear}`;
+  }
+
+  function changeYear(offset) {
+    currentYear += offset;
+    document.getElementById("currentYearLabel").innerText = currentYear;
+    renderYearView();
+  }
+</script>
+<script>
+  // Render the year view with notes from Firebase
+  async function renderYearView() {
+    const yearGrid = document.getElementById("yearGrid");
+    yearGrid.innerHTML = "";
+
+    for (let monthIndex = 0; monthIndex < 12; monthIndex++) {
+      const monthDiv = document.createElement("div");
+      monthDiv.className = "year-month";
+
+      const monthLabel = document.createElement("div");
+      monthLabel.className = "month-label";
+      monthLabel.innerText = new Date(currentYear, monthIndex).toLocaleString("default", { month: "long" });
+      monthDiv.appendChild(monthLabel);
+
+      const weekdaysDiv = document.createElement("div");
+      weekdaysDiv.className = "weekdays";
+      ["M", "T", "W", "T", "F", "S", "S"].forEach(day => {
+        const weekdayDiv = document.createElement("div");
+        weekdayDiv.innerText = day;
+        weekdaysDiv.appendChild(weekdayDiv);
+      });
+      monthDiv.appendChild(weekdaysDiv);
+
+      const monthDays = document.createElement("div");
+      monthDays.className = "month-days";
+
+      const daysInMonth = new Date(currentYear, monthIndex + 1, 0).getDate();
+      const firstDayOfMonth = new Date(currentYear, monthIndex, 1).getDay();
+      const adjustedStart = firstDayOfMonth === 0 ? 6 : firstDayOfMonth - 1;
+
+      for (let i = 0; i < adjustedStart; i++) {
+        const emptyDiv = document.createElement("div");
+        emptyDiv.className = "calendar-day empty";
+        monthDays.appendChild(emptyDiv);
+      }
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dayDiv = document.createElement("div");
+        dayDiv.className = "calendar-day";
+        dayDiv.innerText = day;
+
+        const clickedDate = new Date(currentYear, monthIndex, day);
+        dayDiv.onclick = () => openPopup(clickedDate);
+
+        const currentDate = clickedDate.getTime();
+        const startOfStreak = new Date(startDate).setHours(0, 0, 0, 0);
+        const today = new Date().getTime();
+        const effectiveToday = today > stopDate ? stopDate : today;
+
+        if (currentDate === new Date().setHours(0, 0, 0, 0)) {
+          dayDiv.style.border = '2px solid #0056b3';
+        }
+
+        if (currentDate >= startOfStreak && currentDate <= effectiveToday) {
+          dayDiv.classList.add("shaded");
+        }
+
+        // Show note marker if note exists in Firebase
+        const dateKey = formatDateKey(new Date(currentYear, monthIndex, day));
+        getNoteFromFirebase(dateKey).then(data => {
+          if (data && data.note) {
+            const noteMarker = document.createElement('div');
+            noteMarker.style.width = '6px';
+            noteMarker.style.height = '6px';
+            noteMarker.style.borderRadius = '50%';
+            noteMarker.style.background = 'red';
+            noteMarker.style.margin = '2px auto 0';
+            dayDiv.appendChild(noteMarker);
+          }
+        });
+
+        monthDays.appendChild(dayDiv);
+      }
+
+      monthDiv.appendChild(monthDays);
+      yearGrid.appendChild(monthDiv);
+    }
+  }
+
+  // Open popup for a day
+  async function openPopup(dateObj) {
+    selectedDate = new Date(dateObj);
+    const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' };
+    const formattedDate = selectedDate.toLocaleDateString(undefined, options);
+
+    const start = new Date(startDate);
+    const selectedMidnight = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
+    const startMidnight = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    const diffTime = selectedMidnight.getTime() - startMidnight.getTime();
+    let dayCount = Math.floor(diffTime / (1000 * 60 * 60 * 24)) + 1;
+    if (dayCount < 1) dayCount = 1;
+    const week = Math.floor((dayCount - 1) / 7) + 1;
+    const dayOfWeek = ((dayCount - 1) % 7) + 1;
+
+    document.getElementById("popupContent").innerHTML = `
+      ${formattedDate}<br>
+      Day ${dayCount}<br>
+      Week ${week} Day ${dayOfWeek}
+    `;
+
+    selectedDateKey = formatDateKey(selectedDate);
+    const data = await getNoteFromFirebase(selectedDateKey);
+    document.getElementById("dayNote10").value = data ? data.note : '';
+    document.getElementById("dayPopup").style.display = "block";
+  }
+
+  // Save note to Firebase
+  async function saveNote(close = true) {
+    const note = document.getElementById("dayNote10").value.trim();
+    const popupLabel = document.getElementById("popupContent").innerText;
+    await saveNoteToFirebase(selectedDateKey, note, popupLabel);
+    if (close) document.getElementById("dayPopup").style.display = "none";
+    renderYearView();
+  }
+
+  function closePopup() {
+    saveNote(true);
+  }
+
+  // Navigate popup dates
+  function navigatePopupDate(offset) {
+    if (!selectedDate) return alert("Please open a date first before navigating.");
+    saveNote(false);
+    selectedDate.setDate(selectedDate.getDate() + offset);
+    openPopup(selectedDate);
+  }
+
+  // Copy stats to clipboard
+  function copyStats() {
+    const countUp = document.getElementById('count-up-timer').textContent;
+    const totalSeconds = document.getElementById('seconds-since').textContent;
+    const text = `Time Since Last: ${countUp}\nTotal Seconds: ${totalSeconds}`;
+    navigator.clipboard.writeText(text).then(() => alert('Stats copied!'));
+  }
+
+  function copyStatsFormatted() {
+    const now = new Date();
+    const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true };
+    const formattedDate = now.toLocaleString(undefined, options).replace(',', '');
+    const start = new Date(startDate);
+    const diff = now.setHours(0,0,0,0) - start.setHours(0,0,0,0);
+    const dayCount = Math.floor(diff / (1000*60*60*24)) + 1;
+    const week = Math.floor((dayCount - 1)/7) + 1;
+    const dayOfWeek = ((dayCount - 1) % 7) + 1;
+    const text = `${formattedDate}\nDay ${dayCount}\nWeek ${week} Day ${dayOfWeek}`;
+    navigator.clipboard.writeText(text).then(() => alert('Formatted stats copied!'));
+  }
+
+  // Copy all notes from Firebase
+  async function copyAllNotes() {
+    const snapshot = await db.collection("nnn_notes").get();
+    if (snapshot.empty) return alert("No notes found.");
+    let notesText = "";
+    snapshot.forEach(doc => {
+      const dateStr = doc.id.replace(STORAGE_PREFIX, '');
+      const [year, month, day] = dateStr.split('-').map(Number);
+      const dateObj = new Date(year, month-1, day);
+      const formattedDate = dateObj.toLocaleDateString(undefined, { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+      notesText += `${formattedDate}\n${doc.data().note}\n\n----------------------------\n\n`;
+    });
+    navigator.clipboard.writeText(notesText).then(() => alert("All notes copied!"));
+  }
+
+  // Initial setup
+  setInterval(updateTracker, 1000);
+  updateTracker();
+  changeYear(0);
+</script>
+</body>
+</html>
